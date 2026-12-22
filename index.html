@@ -1,48 +1,805 @@
 <!doctype html>
-<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#080b09"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon.svg"><title>DEAD RUNNER</title>
-<style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b09;color:#eee;font-family:Arial,sans-serif;touch-action:none}#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}#hud{position:fixed;inset:0;pointer-events:none;display:none}.top{position:absolute;top:env(safe-area-inset-top,12px);left:0;right:0;display:flex;justify-content:space-between;padding:18px 20px;text-shadow:0 2px 8px #000}.metric{font-size:11px;letter-spacing:3px;color:#b9beb9}.metric b{display:block;color:#fff;font-size:24px;letter-spacing:1px;margin-top:3px}.bottom{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);left:0;right:0;display:flex;justify-content:space-between;padding:0 22px}.touch{pointer-events:auto;width:64px;height:64px;border:1px solid #c7cec477;border-radius:50%;background:#111a1688;color:#fff;font-size:25px;backdrop-filter:blur(5px)}.panel{position:fixed;inset:0;display:flex;pointer-events:auto;align-items:center;justify-content:center;padding:24px;background:#020604a8}.card{width:min(420px,100%);text-align:center;padding:32px 24px 26px;background:linear-gradient(150deg,#202722ee,#080c0af5);border:1px solid #c7cec444;box-shadow:0 20px 80px #000b}.eyebrow{font-size:10px;letter-spacing:6px;color:#c4c9c3;margin-bottom:18px}.logo{font-size:clamp(42px,12vw,64px);font-weight:1000;line-height:.88;letter-spacing:-3px}.logo span{color:#aab3aa}.sub{font-size:11px;letter-spacing:4px;color:#a9b1aa;margin:14px 0 24px}.desc{color:#c0c5c0;font-size:13px;line-height:1.6;margin:0 auto 23px;max-width:300px}.primary{width:100%;padding:16px;border:0;background:#c4cbc2;color:#111713;font-weight:900;letter-spacing:3px;font-size:14px}.secondary{margin-top:11px;padding:12px 18px;background:transparent;border:1px solid #c7cec466;color:#e1e5e0;letter-spacing:2px;font-size:11px}.record{margin-top:20px;color:#9aa29a;font-size:11px;letter-spacing:2px}.record b{color:#fff}.hidden{display:none!important}.help{font-size:11px;color:#a5ada5;margin-top:15px;line-height:1.6}.result{font-size:40px;font-weight:900;margin:10px 0;color:#e4e8e2}.mode{display:flex;gap:8px;margin-bottom:13px}.mode button{flex:1;padding:11px 6px;background:#111a16;border:1px solid #68736a;color:#cbd1ca;font-size:10px;letter-spacing:1px}.mode button.active{background:#c4cbc2;color:#111713}
-</style></head><body><div id="game"></div>
-<div id="hud"><div class="top"><div class="metric">VZDÁLENOST<b id="distance">0 m</b></div><div class="metric" style="text-align:right"><span id="scoreLabel">BODY</span><b id="score">0</b></div></div><div class="bottom"><button class="touch" id="left">‹</button><button class="touch" id="right">›</button></div></div>
-<div class="panel" id="menu"><div class="card"><div class="eyebrow">A DARK FOREST RUN</div><div class="logo">DEAD<br><span>RUNNER</span></div><div class="sub">DON'T STOP RUNNING</div><p class="desc">Utíkej temným lesem. Vyhýbej se stromům a překážkám. Čím dál doběhneš, tím hustší les bude.</p><div class="mode"><button id="distanceMode" class="active">DISTANCE</button><button id="pointsMode">POINTS</button></div><button class="primary" id="start">START RUN</button><div class="record">NEJLEPŠÍ VÝKON &nbsp; <b id="bestMenu">0 m</b></div><div class="help">Nakláněj telefon doleva a doprava. Můžeš použít i tlačítka.</div></div></div>
-<div class="panel hidden" id="over"><div class="card"><div class="eyebrow">RUN ENDED</div><div class="logo" style="font-size:43px">GAME <span>OVER</span></div><div class="sub">THE FOREST CLAIMED YOU</div><div class="result" id="finalDistance">0 m</div><div class="record">BODY &nbsp; <b id="finalScore">0</b> &nbsp; · &nbsp; REKORD &nbsp; <b id="bestOver">0 m</b></div><button class="primary" id="again" style="margin-top:25px">RUN AGAIN</button><button class="secondary" id="home">HLAVNÍ MENU</button></div></div>
-<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
-<script>
-(()=>{'use strict';const $=id=>document.getElementById(id);if(!window.THREE){$('menu').innerHTML='<div class="card">3D engine se nepodařilo načíst. Zkontroluj připojení.</div>';return}
-let renderer,scene,camera,state='menu',clock,last=0,elapsed=0,distance=0,score=0,bonusScore=0,best=+(localStorage.deadRunnerBest||0),bestPoints=+(localStorage.deadRunnerPoints||0),mode='distance',worldZ=0,playerX=0,targetX=0,tilt=0,objects=[],graveData=JSON.parse(localStorage.deadRunnerGraves||'[]'),audio=null,raf=0,deviceTilt=false;
-$('bestMenu').textContent=best+' m';
-try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;$('game').appendChild(renderer.domElement);
-scene=new THREE.Scene();scene.background=new THREE.Color(0x101411);scene.fog=new THREE.FogExp2(0x171c18,.025);
-camera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,.1,150);camera.position.set(0,1.65,5);camera.lookAt(0,1.5,-20);
-scene.add(new THREE.HemisphereLight(0xb6bcb5,0x151914,1.0));let moon=new THREE.DirectionalLight(0xc5cbc4,.72);moon.position.set(-8,14,-12);scene.add(moon);
-let fill=new THREE.PointLight(0x89978c,.5,26);fill.position.set(0,4,0);scene.add(fill);
-let floor=new THREE.Mesh(new THREE.PlaneGeometry(180,260),new THREE.MeshStandardMaterial({color:0x20251f,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.set(0,-.16,-100);scene.add(floor);
-const bark=new THREE.MeshStandardMaterial({color:0x3d403a,roughness:1}),leaf=[0x303a32,0x394139,0x454a42,0x29332c].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:1,flatShading:true})),branchMat=new THREE.MeshStandardMaterial({color:0x343a34,roughness:1});
-function makeTree(x,z,s){let g=new THREE.Group();let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.24,3.5,7),bark);trunk.position.y=1.7;g.add(trunk);for(let k=0;k<4;k++){let h=2.5+k*.82,rad=1.25-k*.18;let crown=new THREE.Mesh(new THREE.ConeGeometry(rad,2.5-k*.18,7,1),leaf[Math.floor(Math.random()*leaf.length)]);crown.position.y=h; crown.rotation.y=Math.random()*.8;g.add(crown)}for(let k=0;k<2;k++){let b=new THREE.Mesh(new THREE.CylinderGeometry(.055,.09,1.9,5),branchMat);b.position.set((k?1:-1)*.58,2.45,-.05);b.rotation.z=(k?-.8:.8);g.add(b)}g.position.set(x,0,z);g.scale.setScalar(s);scene.add(g);objects.push({group:g,type:'tree',radius:.58*s})}
-function makeBush(x,z){let g=new THREE.Group();let mat=new THREE.MeshStandardMaterial({color:0x454b43,roughness:1});for(let i=0;i<6;i++){let m=new THREE.Mesh(new THREE.IcosahedronGeometry(.42+Math.random()*.18,1),mat);m.position.set((Math.random()-.5)*.85,.25+Math.random()*.25,(Math.random()-.5)*.65);g.add(m)}g.position.set(x,0,z);scene.add(g);objects.push({group:g,type:'bush',radius:.8})}
-function makeGrave(x,z){let g=new THREE.Group(),stone=new THREE.Mesh(new THREE.BoxGeometry(.75,1.05,.2),new THREE.MeshStandardMaterial({color:0x696e67,roughness:1}));stone.position.y=.55;g.add(stone);let cross=new THREE.Mesh(new THREE.BoxGeometry(.09,.5,.23),new THREE.MeshStandardMaterial({color:0x858a82}));cross.position.set(0,.64,.02);g.add(cross);g.position.set(x,0,z);scene.add(g);objects.push({group:g,type:'grave',radius:.5})}
-const orbMat=new THREE.MeshStandardMaterial({color:0xc5c7a5,emissive:0x858d5d,emissiveIntensity:1.4,roughness:.25,metalness:.15});
-function makeOrb(x,z,mul){let g=new THREE.Group(),o=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),orbMat);g.add(o);let light=new THREE.PointLight(0xc5d28a,1.1,5);g.add(light);g.position.set(x,1.15,z);scene.add(g);objects.push({group:g,type:'orb',radius:.6,mul,light})}
-function seedForest(){objects.forEach(o=>scene.remove(o.group));objects=[];for(let i=0;i<125;i++){let z=-8-Math.random()*125,side=Math.random()<.5?-1:1;let x=side*(2.8+Math.random()*12);makeTree(x,z,.75+Math.random()*1.5)}for(let i=0;i<25;i++){let z=-12-Math.random()*120,x=(Math.random()-.5)*18;makeTree(x,z,.6+Math.random()*.9)}for(let i=0;i<12;i++)makeBush((Math.random()-.5)*12,-20-Math.random()*115);graveData.slice(-5).forEach(g=>makeGrave(g.x,-18-Math.random()*50));if(mode==='points')for(let i=0;i<20;i++)makeOrb((Math.random()-.5)*12,-22-i*6,Math.random()<.12?3:Math.random()<.3?2:1)}
-seedForest();
-}catch(e){console.error(e);$('menu').innerHTML='<div class="card">Chyba při vytváření 3D scény.</div>';return}
-function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5))}addEventListener('resize',resize);
-function sound(freq=90,dur=.12){try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();let o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.035,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch(e){}}
-function setTilt(v){tilt=Math.max(-1,Math.min(1,v));targetX=tilt*5.6}
-function onOrientation(e){if(e.gamma==null)return;deviceTilt=true;setTilt((e.gamma||0)/28)}
-async function enableTilt(){try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){let p=await DeviceOrientationEvent.requestPermission();if(p==='granted')addEventListener('deviceorientation',onOrientation)}else addEventListener('deviceorientation',onOrientation)}catch(e){}}
-function move(d){if(state!=='run')return;setTilt(tilt+d*.42);sound(140,.04)}
-$('left').addEventListener('click',e=>{e.preventDefault();move(-1)});$('right').addEventListener('click',e=>{e.preventDefault();move(1)});
-let sx=0;addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;sx=e.clientX});addEventListener('pointerup',e=>{if(state==='run'&&sx&&Math.abs(e.clientX-sx)>24)move(e.clientX>sx?1:-1);sx=0});
-addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.key===' '&&state!=='run')start()});
-$('distanceMode').onclick=()=>{mode='distance';$('distanceMode').classList.add('active');$('pointsMode').classList.remove('active');$('bestMenu').textContent=best+' m'};
-$('pointsMode').onclick=()=>{mode='points';$('pointsMode').classList.add('active');$('distanceMode').classList.remove('active');$('bestMenu').textContent=bestPoints+' bodů'};
-function end(hit){state='over';$('hud').style.display='none';if(mode==='distance'&&Math.floor(distance)>best){best=Math.floor(distance);localStorage.deadRunnerBest=best}if(mode==='points'&&score>bestPoints){bestPoints=score;localStorage.deadRunnerPoints=score}graveData.push({x:playerX,z:Math.floor(distance)});graveData=graveData.slice(-8);localStorage.deadRunnerGraves=JSON.stringify(graveData);$('finalDistance').textContent=Math.floor(distance)+' m';$('finalScore').textContent=score;$('bestOver').textContent=mode==='distance'?best+' m':bestPoints+' bodů';$('bestMenu').textContent=mode==='distance'?best+' m':bestPoints+' bodů';$('over').classList.remove('hidden');sound(hit==='tree'?48:65,.5)}
-function start(){if(state==='run')return;try{state='run';elapsed=distance=score=bonusScore=0;worldZ=0;playerX=targetX=tilt=0;for(const o of objects){if(o.type==='tree'||o.type==='bush'||o.type==='grave')o.group.position.z=-8-Math.random()*125;else if(o.type==='orb')o.group.position.z=-22-Math.random()*115;}camera.position.set(0,1.65,5);camera.lookAt(0,1.5,-20);$('menu').classList.add('hidden');$('over').classList.add('hidden');$('hud').style.display='block';$('scoreLabel').textContent='BODY';$('distance').textContent='0 m';$('score').textContent='0';last=performance.now();enableTilt();raf=requestAnimationFrame(loop);sound(150,.18)}catch(e){state='menu';console.error('Dead Runner start failed',e);$('start').textContent='CHYBA: '+(e&&e.message?e.message:'neznámá');}}
-function loop(now){if(state!=='run')return;let dt=Math.min((now-last)/1000,.04);last=now;elapsed+=dt;let speed=1+Math.min(elapsed/60,2.6),advance=dt*(9+speed*5);distance+=dt*speed*10;score=Math.floor(distance*(mode==='points'?1.2:1))+bonusScore;$('distance').textContent=Math.floor(distance)+' m';$('score').textContent=score;
-playerX+=(targetX-playerX)*Math.min(1,dt*5);camera.position.x=playerX*.32;camera.position.z=5-worldZ;camera.position.y=1.62+Math.sin(elapsed*9)*.025;camera.rotation.z=-(targetX-playerX)*.012;camera.lookAt(playerX*.32,1.48,camera.position.z-20);
-let density=Math.min(1,elapsed/90);for(let o of objects){o.group.position.z+=advance;if(o.type==='tree'){let x=o.group.position.x;if(o.group.position.z>camera.position.z-1&&o.group.position.z<camera.position.z+1.8&&Math.abs(x-playerX)<o.radius+.45){end('tree');return}}else if(o.type==='grave'){if(o.group.position.z>camera.position.z-1&&o.group.position.z<camera.position.z+1.8&&Math.abs(o.group.position.x-playerX)<.7){end('grave');return}}else if(o.type==='bush'){if(o.group.position.z>camera.position.z-.6&&o.group.position.z<camera.position.z+.8&&Math.abs(o.group.position.x-playerX)<1.05){speed=Math.max(.7,speed*.97)}}else if(o.type==='orb'){o.group.rotation.y+=dt*2;if(o.group.position.z>camera.position.z-1&&o.group.position.z<camera.position.z+1.2&&Math.abs(o.group.position.x-playerX)<.85){bonusScore+=100*o.mul;score+=100*o.mul;scene.remove(o.group);o.group.position.z=1000;sound(400+o.mul*100,.12)}}if(o.group.position.z>camera.position.z+10){let side=Math.random()<.5?-1:1;o.group.position.z=camera.position.z-105-Math.random()*45;if(o.type==='tree'){o.group.position.x=side*(3+Math.random()*(7+density*5));o.group.scale.setScalar(.75+Math.random()*(1.4+density))}else if(o.type==='bush')o.group.position.x=(Math.random()-.5)*12;else if(o.type==='orb')o.group.position.x=(Math.random()-.5)*11;else if(o.type==='grave')o.group.position.x=(Math.random()-.5)*10}}
-scene.fog.density=.022+density*.014;renderer.render(scene,camera);raf=requestAnimationFrame(loop)}
-$('start').onclick=()=>{try{start()}catch(e){console.error(e);$('start').textContent='CHYBA – ZKUS ZNOVU'}};$('again').onclick=()=>{try{start()}catch(e){console.error(e);$('again').textContent='CHYBA – ZKUS ZNOVU'}};$('home').onclick=()=>{$('over').classList.add('hidden');$('menu').classList.remove('hidden');state='menu';camera.position.set(0,1.65,5);camera.lookAt(0,1.5,-20);renderer.render(scene,camera)};
-renderer.render(scene,camera);if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-})();</script></body></html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#080b09" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.svg" />
+    <title>LES STÍNŮ</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #080b09;
+        color: #eee;
+        font-family: Arial, sans-serif;
+        touch-action: none;
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: none;
+      }
+      .top {
+        position: absolute;
+        top: env(safe-area-inset-top, 12px);
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-between;
+        padding: 18px 20px;
+        text-shadow: 0 2px 8px #000;
+      }
+      .metric {
+        font-size: 11px;
+        letter-spacing: 3px;
+        color: #b9beb9;
+      }
+      .metric b {
+        display: block;
+        color: #fff;
+        font-size: 24px;
+        letter-spacing: 1px;
+        margin-top: 3px;
+      }
+      .bottom {
+        position: absolute;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-between;
+        padding: 0 22px;
+      }
+      .touch {
+        pointer-events: auto;
+        width: 64px;
+        height: 64px;
+        border: 1px solid #c7cec477;
+        border-radius: 50%;
+        background: #111a1688;
+        color: #fff;
+        font-size: 25px;
+        backdrop-filter: blur(5px);
+      }
+      .panel {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        pointer-events: auto;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #020604a8;
+      }
+      .card {
+        width: min(420px, 100%);
+        text-align: center;
+        padding: 32px 24px 26px;
+        background: linear-gradient(150deg, #202722ee, #080c0af5);
+        border: 1px solid #c7cec444;
+        box-shadow: 0 20px 80px #000b;
+      }
+      .eyebrow {
+        font-size: 10px;
+        letter-spacing: 6px;
+        color: #c4c9c3;
+        margin-bottom: 18px;
+      }
+      .logo {
+        font-size: clamp(42px, 12vw, 64px);
+        font-weight: 1000;
+        line-height: 0.88;
+        letter-spacing: -3px;
+      }
+      .logo span {
+        color: #aab3aa;
+      }
+      .sub {
+        font-size: 11px;
+        letter-spacing: 4px;
+        color: #a9b1aa;
+        margin: 14px 0 24px;
+      }
+      .desc {
+        color: #c0c5c0;
+        font-size: 13px;
+        line-height: 1.6;
+        margin: 0 auto 23px;
+        max-width: 300px;
+      }
+      .primary {
+        width: 100%;
+        padding: 16px;
+        border: 0;
+        background: #c4cbc2;
+        color: #111713;
+        font-weight: 900;
+        letter-spacing: 3px;
+        font-size: 14px;
+      }
+      .secondary {
+        margin-top: 11px;
+        padding: 12px 18px;
+        background: transparent;
+        border: 1px solid #c7cec466;
+        color: #e1e5e0;
+        letter-spacing: 2px;
+        font-size: 11px;
+      }
+      .record {
+        margin-top: 20px;
+        color: #9aa29a;
+        font-size: 11px;
+        letter-spacing: 2px;
+      }
+      .record b {
+        color: #fff;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .help {
+        font-size: 11px;
+        color: #a5ada5;
+        margin-top: 15px;
+        line-height: 1.6;
+      }
+      .result {
+        font-size: 40px;
+        font-weight: 900;
+        margin: 10px 0;
+        color: #e4e8e2;
+      }
+      .mode {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 13px;
+      }
+      .mode button {
+        flex: 1;
+        padding: 11px 6px;
+        background: #111a16;
+        border: 1px solid #68736a;
+        color: #cbd1ca;
+        font-size: 10px;
+        letter-spacing: 1px;
+      }
+      .mode button.active {
+        background: #c4cbc2;
+        color: #111713;
+      }
+
+      .panel {
+        background: linear-gradient(#04122222, #010915ba);
+        overflow: auto;
+        align-items: flex-start;
+      }
+      .card {
+        margin: auto;
+        background: linear-gradient(160deg, #102635d9, #030b13ef);
+        border-color: #9ecfd055;
+      }
+      .logo {
+        font-family: Georgia, serif;
+        letter-spacing: 2px;
+      }
+      .logo span,
+      .eyebrow {
+        color: #92e5dc;
+      }
+      .primary,
+      .mode button.active {
+        background: #a9ecdb;
+        color: #051923;
+      }
+      .help {
+        line-height: 2;
+      }
+      #game:after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(ellipse, transparent 42%, #010610ba);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hud">
+      <div class="top">
+        <div class="metric">VZDÁLENOST<b id="distance">0 m</b></div>
+        <div class="metric" style="text-align: right">
+          <span id="scoreLabel">BODY</span><b id="score">0</b>
+        </div>
+      </div>
+      <div class="bottom">
+        <button class="touch" id="left">‹</button
+        ><button class="touch" id="right">›</button>
+      </div>
+    </div>
+    <div class="panel" id="menu">
+      <div class="card">
+        <div class="eyebrow">PŮLNOČNÍ BĚH</div>
+        <div class="logo">LES<br /><span>STÍNŮ</span></div>
+        <div class="sub">NEZASTAVUJ SE</div>
+        <p class="desc">
+          Utíkej temným lesem. Vyhýbej se stromům a překážkám. V režimu Body
+          sbírej světla.
+        </p>
+        <div class="mode">
+          <button id="distanceMode" class="active">DÁLKA</button
+          ><button id="pointsMode">BODY</button>
+        </div>
+        <button class="primary" id="start">VYBĚHNOUT</button>
+        <div class="record">NEJLEPŠÍ VÝKON &nbsp; <b id="bestMenu">0 m</b></div>
+        <div class="help">
+          <label
+            ><input id="sensor" type="checkbox" /> Řídit náklonem
+            telefonu</label
+          ><br />Táhni prstem nebo použij šipky.
+        </div>
+      </div>
+    </div>
+    <div class="panel hidden" id="over">
+      <div class="card">
+        <div class="eyebrow">BĚH SKONČIL</div>
+        <div class="logo" style="font-size: 43px">KONEC <span>HRY</span></div>
+        <div class="sub">LES TĚ DOSTIHL</div>
+        <div class="result" id="finalDistance">0 m</div>
+        <div class="record">
+          BODY &nbsp; <b id="finalScore">0</b> &nbsp; · &nbsp; REKORD &nbsp;
+          <b id="bestOver">0 m</b>
+        </div>
+        <button class="primary" id="again" style="margin-top: 25px">
+          BĚŽET ZNOVU</button
+        ><button class="secondary" id="home">HLAVNÍ MENU</button>
+      </div>
+    </div>
+    <script src="./three.min.js"></script>
+    <script>
+      (() => {
+        "use strict";
+        const $ = (id) => document.getElementById(id);
+        if (!window.THREE) {
+          $("menu").innerHTML =
+            '<div class="card">3D scénu se nepodařilo načíst. Zkontroluj připojení.</div>';
+          return;
+        }
+        let motes;
+        let slowedUntil = 0;
+        let renderer,
+          scene,
+          camera,
+          state = "menu",
+          clock,
+          last = 0,
+          elapsed = 0,
+          distance = 0,
+          score = 0,
+          bonusScore = 0,
+          best = +(localStorage.deadRunnerBest || 0),
+          bestPoints = +(localStorage.deadRunnerPoints || 0),
+          mode = "distance",
+          worldZ = 0,
+          playerX = 0,
+          targetX = 0,
+          tilt = 0,
+          objects = [],
+          graveData = JSON.parse(localStorage.deadRunnerGraves || "[]"),
+          audio = null,
+          raf = 0,
+          deviceTilt = false;
+        $("bestMenu").textContent = best + " m";
+        try {
+          renderer = new THREE.WebGLRenderer({
+            antialias: true,
+            powerPreference: "high-performance",
+          });
+          renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+          renderer.setSize(innerWidth, innerHeight);
+          renderer.outputColorSpace = THREE.SRGBColorSpace;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 0.82;
+          $("game").appendChild(renderer.domElement);
+          scene = new THREE.Scene();
+          scene.background = new THREE.Color(0xc0c5c3);
+          scene.fog = new THREE.FogExp2(0xc0c5c3, 0.025);
+          camera = new THREE.PerspectiveCamera(
+            74,
+            innerWidth / innerHeight,
+            0.1,
+            150,
+          );
+          camera.position.set(0, 1.65, 5);
+          camera.lookAt(0, 1.5, -20);
+          scene.add(new THREE.HemisphereLight(0xb6bcb5, 0x151914, 1.0));
+          let moon = new THREE.DirectionalLight(0xc5cbc4, 0.72);
+          moon.position.set(-8, 14, -12);
+          scene.add(moon);
+          let fill = new THREE.PointLight(0x89978c, 0.5, 26);
+          fill.position.set(0, 4, 0);
+          scene.add(fill);
+          let floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(180, 260),
+            new THREE.MeshStandardMaterial({ color: 0x47494a, roughness: 1 }),
+          );
+          floor.rotation.x = -Math.PI / 2;
+          floor.position.set(0, -0.16, -100);
+          scene.add(floor);
+          // Share eight branching silhouettes across the forest.
+          const bark = new THREE.MeshBasicMaterial({ color: 0x101215 });
+          function crookedTree() {
+            const vertices = [];
+            function limb(x, y, z, angle, r, n, depth) {
+              for (let i = 0; i < n; i++) {
+                angle += (Math.random() - 0.5) * (depth ? 0.86 : 0.33);
+                const length = depth === 0 ? 0.85 : depth === 1 ? 0.58 : 0.31;
+                const X = x + Math.sin(angle) * length,
+                  Y = y + Math.cos(angle) * length,
+                  Z = z + (Math.random() - 0.5) * 0.32;
+                const tip = r * (i === n - 1 ? 0.05 : depth ? 0.76 : 0.87);
+                function edge(k) {
+                  const t = (k * Math.PI) / 3;
+                  const dx = Math.cos(t) * Math.cos(angle),
+                    dy = -Math.cos(t) * Math.sin(angle),
+                    dz = Math.sin(t);
+                  return [
+                    [x + r * dx, y + r * dy, z + r * dz],
+                    [X + tip * dx, Y + tip * dy, Z + tip * dz],
+                  ];
+                }
+                for (let j = 0; j < 6; j++) {
+                  const [a, b] = edge(j),
+                    [c, d] = edge(j + 1);
+                  vertices.push(...a, ...b, ...c, ...b, ...d, ...c);
+                }
+                if ((!depth && i >= 3) || (depth === 1 && i % 2 === 1))
+                  limb(
+                    X,
+                    Y,
+                    Z,
+                    angle + (i % 2 ? 1 : -1) * (0.65 + Math.random() * 0.75),
+                    r * 0.57,
+                    depth ? 3 : 5,
+                    depth + 1,
+                  );
+                x = X;
+                y = Y;
+                z = Z;
+                r = tip;
+              }
+            }
+            limb(0, -0.3, 0, 0, 0.32, 10, 0);
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute(
+              "position",
+              new THREE.Float32BufferAttribute(vertices, 3),
+            );
+            return geo;
+          }
+          const trees = Array.from({ length: 8 }, crookedTree);
+          function makeTree(x, z, s) {
+            const g = new THREE.Mesh(
+              trees[Math.floor(Math.random() * trees.length)],
+              bark,
+            );
+            g.rotation.y = Math.random() * 1.7 - 0.85;
+            g.position.set(x, 0, z);
+            g.scale.setScalar(s);
+            scene.add(g);
+            objects.push({ group: g, type: "tree", radius: 0.21 * s });
+          }
+          function makeBush(x, z) {
+            let g = new THREE.Group();
+            let mat = new THREE.MeshStandardMaterial({
+              color: 0x454b43,
+              roughness: 1,
+            });
+            for (let i = 0; i < 6; i++) {
+              let m = new THREE.Mesh(
+                new THREE.IcosahedronGeometry(0.42 + Math.random() * 0.18, 1),
+                mat,
+              );
+              m.position.set(
+                (Math.random() - 0.5) * 0.85,
+                0.25 + Math.random() * 0.25,
+                (Math.random() - 0.5) * 0.65,
+              );
+              g.add(m);
+            }
+            g.position.set(x, 0, z);
+            scene.add(g);
+            objects.push({ group: g, type: "bush", radius: 0.8 });
+          }
+          function makeGrave(x, z) {
+            let g = new THREE.Group(),
+              stone = new THREE.Mesh(
+                new THREE.BoxGeometry(0.75, 1.05, 0.2),
+                new THREE.MeshStandardMaterial({
+                  color: 0x696e67,
+                  roughness: 1,
+                }),
+              );
+            stone.position.y = 0.55;
+            g.add(stone);
+            let cross = new THREE.Mesh(
+              new THREE.BoxGeometry(0.09, 0.5, 0.23),
+              new THREE.MeshStandardMaterial({ color: 0x858a82 }),
+            );
+            cross.position.set(0, 0.64, 0.02);
+            g.add(cross);
+            g.position.set(x, 0, z);
+            scene.add(g);
+            objects.push({ group: g, type: "grave", radius: 0.5 });
+          }
+          const orbMat = new THREE.MeshStandardMaterial({
+            color: 0xc5c7a5,
+            emissive: 0x858d5d,
+            emissiveIntensity: 1.4,
+            roughness: 0.25,
+            metalness: 0.15,
+          });
+          function makeOrb(x, z, mul) {
+            let g = new THREE.Group(),
+              o = new THREE.Mesh(
+                new THREE.SphereGeometry(0.22, 12, 10),
+                orbMat,
+              );
+            o.material = orbMat.clone();
+            o.material.emissive.setHex([0, 0xffcb45, 0xbb61ff, 0x33ff94][mul]);
+            g.add(o);
+            g.visible = false;
+            g.position.set(x, 1.15, z);
+            scene.add(g);
+            objects.push({ group: g, type: "orb", radius: 0.6, mul });
+          }
+          function seedForest() {
+            objects.forEach((o) => scene.remove(o.group));
+            objects = [];
+            for (let i = 0; i < 125; i++) {
+              let z = -8 - Math.random() * 125,
+                side = Math.random() < 0.5 ? -1 : 1;
+              let x = side * (2.8 + Math.random() * 12);
+              makeTree(x, z, 0.75 + Math.random() * 1.5);
+            }
+            for (let i = 0; i < 25; i++) {
+              let z = -12 - Math.random() * 120,
+                x = (Math.random() - 0.5) * 18;
+              makeTree(x, z, 0.6 + Math.random() * 0.9);
+              objects.at(-1).hazard = true;
+            }
+            for (let i = 0; i < 12; i++)
+              makeBush((Math.random() - 0.5) * 12, -20 - Math.random() * 115);
+            graveData
+              .slice(-5)
+              .forEach((g) => makeGrave(g.x, -18 - Math.random() * 50));
+            for (let i = 0; i < 20; i++)
+              makeOrb(
+                (Math.random() - 0.5) * 12,
+                -22 - i * 6,
+                Math.random() < 0.12 ? 3 : Math.random() < 0.3 ? 2 : 1,
+              );
+          }
+          seedForest();
+          const stars = (motes = new THREE.BufferGeometry()),
+            pts = [];
+          for (let i = 0; i < 650; i++)
+            pts.push(
+              Math.random() * 42 - 21,
+              Math.random() * 9,
+              5 - Math.random() * 65,
+            );
+          stars.setAttribute(
+            "position",
+            new THREE.Float32BufferAttribute(pts, 3),
+          );
+          scene.add(
+            new THREE.Points(
+              stars,
+              new THREE.PointsMaterial({ color: 0xbffff7, size: 0.045 }),
+            ),
+          );
+          const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(5, 48),
+            new THREE.MeshBasicMaterial({ color: 0xfffada, fog: false }),
+          );
+          disc.position.set(-12, 17, -83);
+          scene.add(disc);
+        } catch (e) {
+          console.error(e);
+          $("menu").innerHTML =
+            '<div class="card">Chyba při vytváření 3D scény.</div>';
+          return;
+        }
+        function resize() {
+          camera.aspect = innerWidth / innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(innerWidth, innerHeight);
+          renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+        }
+        addEventListener("resize", resize);
+        function sound(freq = 90, dur = 0.12) {
+          try {
+            audio =
+              audio || new (window.AudioContext || window.webkitAudioContext)();
+            let o = audio.createOscillator(),
+              g = audio.createGain();
+            o.type = "sine";
+            o.frequency.value = freq;
+            g.gain.setValueAtTime(0.035, audio.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+            o.connect(g);
+            g.connect(audio.destination);
+            o.start();
+            o.stop(audio.currentTime + dur);
+          } catch (e) {}
+        }
+        function setTilt(v) {
+          tilt = Math.max(-1, Math.min(1, v));
+          targetX = tilt * 5.6;
+        }
+        function onOrientation(e) {
+          if (!deviceTilt || e.gamma == null) return;
+          deviceTilt = true;
+          setTilt((e.gamma || 0) / 28);
+        }
+        async function enableTilt() {
+          try {
+            if (
+              typeof DeviceOrientationEvent !== "undefined" &&
+              typeof DeviceOrientationEvent.requestPermission === "function"
+            ) {
+              let p = await DeviceOrientationEvent.requestPermission();
+              if (p === "granted")
+                addEventListener("deviceorientation", onOrientation);
+            } else addEventListener("deviceorientation", onOrientation);
+          } catch (e) {}
+        }
+        function move(d) {
+          if (state !== "run") return;
+          deviceTilt = false;
+          setTilt(tilt + d * 0.42);
+          sound(140, 0.04);
+        }
+        $("left").addEventListener("click", (e) => {
+          e.preventDefault();
+          move(-1);
+        });
+        $("right").addEventListener("click", (e) => {
+          e.preventDefault();
+          move(1);
+        });
+        let drag = null;
+        addEventListener("pointerdown", (e) => {
+          if (state === "run" && !e.target.closest("button")) {
+            deviceTilt = false;
+            drag = { x: e.clientX, origin: tilt, id: e.pointerId };
+          }
+        });
+        addEventListener("pointermove", (e) => {
+          if (drag?.id === e.pointerId)
+            setTilt(drag.origin + (3 * (e.clientX - drag.x)) / innerWidth);
+        });
+        for (const type of ["pointerup", "pointercancel"])
+          addEventListener(type, () => (drag = null));
+        addEventListener("keydown", (e) => {
+          if (e.key === "ArrowLeft" || e.key === "a") move(-1);
+          if (e.key === "ArrowRight" || e.key === "d") move(1);
+          if (e.key === " " && state !== "run") start();
+        });
+        $("distanceMode").onclick = () => {
+          mode = "distance";
+          $("distanceMode").classList.add("active");
+          $("pointsMode").classList.remove("active");
+          $("bestMenu").textContent = best + " m";
+        };
+        $("pointsMode").onclick = () => {
+          mode = "points";
+          $("pointsMode").classList.add("active");
+          $("distanceMode").classList.remove("active");
+          $("bestMenu").textContent = bestPoints + " bodů";
+        };
+        function end(hit) {
+          state = "over";
+          $("hud").style.display = "none";
+          if (mode === "distance" && Math.floor(distance) > best) {
+            best = Math.floor(distance);
+            localStorage.deadRunnerBest = best;
+          }
+          if (mode === "points" && score > bestPoints) {
+            bestPoints = score;
+            localStorage.deadRunnerPoints = score;
+          }
+          graveData.push({ x: playerX, z: Math.floor(distance) });
+          graveData = graveData.slice(-8);
+          localStorage.deadRunnerGraves = JSON.stringify(graveData);
+          $("finalDistance").textContent = Math.floor(distance) + " m";
+          $("finalScore").textContent = score;
+          $("bestOver").textContent =
+            mode === "distance" ? best + " m" : bestPoints + " bodů";
+          $("bestMenu").textContent =
+            mode === "distance" ? best + " m" : bestPoints + " bodů";
+          $("over").classList.remove("hidden");
+          sound(hit === "tree" ? 48 : 65, 0.5);
+        }
+        function start() {
+          if (state === "run") return;
+          try {
+            state = "run";
+            elapsed = distance = score = bonusScore = 0;
+            slowedUntil = 0;
+            worldZ = 0;
+            playerX = targetX = tilt = 0;
+            for (const o of objects) {
+              o.group.visible = o.type !== "orb" || mode === "points";
+              o.group.position.z = -18 - Math.random() * 115;
+              if (o.hazard) o.group.position.x = Math.random() * 10 - 5;
+            }
+            camera.position.set(0, 1.65, 5);
+            camera.lookAt(0, 1.5, -20);
+            $("menu").classList.add("hidden");
+            $("over").classList.add("hidden");
+            $("hud").style.display = "block";
+            $("scoreLabel").textContent = "BODY";
+            $("distance").textContent = "0 m";
+            $("score").textContent = "0";
+            last = performance.now();
+            deviceTilt = $("sensor").checked;
+            if (deviceTilt) enableTilt();
+            raf = requestAnimationFrame(loop);
+            sound(150, 0.18);
+          } catch (e) {
+            state = "menu";
+            console.error("Dead Runner start failed", e);
+            $("start").textContent =
+              "CHYBA: " + (e && e.message ? e.message : "neznámá");
+          }
+        }
+        function loop(now) {
+          if (state !== "run") return;
+          let dt = Math.min((now - last) / 1000, 0.04);
+          last = now;
+          elapsed += dt;
+          let speed = 1 + Math.min(elapsed / 60, 2.6),
+            advance = dt * (9 + speed * 5) * (elapsed < slowedUntil ? 0.65 : 1);
+          distance += advance;
+          score =
+            Math.floor(distance * (mode === "points" ? 1.2 : 1)) + bonusScore;
+          $("distance").textContent = Math.floor(distance) + " m";
+          $("score").textContent = score;
+          playerX += (targetX - playerX) * Math.min(1, dt * 5);
+          camera.position.x = playerX;
+          camera.position.z = 5 - worldZ;
+          camera.position.y = 1.62 + Math.sin(elapsed * 9) * 0.025;
+          camera.lookAt(playerX, 1.48, camera.position.z - 20);
+          camera.rotation.z = -(targetX - playerX) * 0.012;
+          let density = Math.min(1, elapsed / 90);
+          for (let o of objects) {
+            if (!o.group.visible) continue;
+            o.group.position.z += advance;
+            if (o.type === "tree") {
+              let x = o.group.position.x;
+              if (
+                o.group.position.z > camera.position.z - 1 &&
+                o.group.position.z < camera.position.z + 1.8 &&
+                Math.abs(x - playerX) < o.radius + 0.45
+              ) {
+                end("tree");
+                return;
+              }
+            } else if (o.type === "grave") {
+              if (
+                o.group.position.z > camera.position.z - 1 &&
+                o.group.position.z < camera.position.z + 1.8 &&
+                Math.abs(o.group.position.x - playerX) < 0.7
+              ) {
+                end("grave");
+                return;
+              }
+            } else if (o.type === "bush") {
+              if (
+                o.group.position.z > camera.position.z - 0.6 &&
+                o.group.position.z < camera.position.z + 0.8 &&
+                Math.abs(o.group.position.x - playerX) < 1.05
+              ) {
+                slowedUntil = elapsed + 0.6;
+              }
+            } else if (o.type === "orb") {
+              o.group.rotation.y += dt * 2;
+              if (
+                o.group.position.z > camera.position.z - 1 &&
+                o.group.position.z < camera.position.z + 1.2 &&
+                Math.abs(o.group.position.x - playerX) < 0.85
+              ) {
+                bonusScore += 100 * o.mul;
+                score += 100 * o.mul;
+                o.group.position.z = 1000;
+                sound(400 + o.mul * 100, 0.12);
+              }
+            }
+            if (o.group.position.z > camera.position.z + 10) {
+              let side = Math.random() < 0.5 ? -1 : 1;
+              o.group.position.z = camera.position.z - 105 - Math.random() * 45;
+              if (o.type === "tree") {
+                o.group.position.x = o.hazard
+                  ? Math.random() * 10 - 5
+                  : side * (3 + Math.random() * 12);
+                o.group.scale.setScalar(
+                  0.75 + Math.random() * (o.hazard ? 0.7 : 1.4),
+                );
+                o.radius = 0.21 * o.group.scale.x;
+              } else if (o.type === "bush")
+                o.group.position.x = (Math.random() - 0.5) * 12;
+              else if (o.type === "orb")
+                o.group.position.x = (Math.random() - 0.5) * 11;
+              else if (o.type === "grave")
+                o.group.position.x = (Math.random() - 0.5) * 10;
+            }
+          }
+          const dust = motes.attributes.position;
+          for (let i = 0; i < dust.count; i++) {
+            const z = dust.getZ(i) + advance;
+            dust.setZ(i, z > 5 ? z - 65 : z);
+          }
+          dust.needsUpdate = true;
+          scene.fog.density = 0.022 + density * 0.014;
+          renderer.render(scene, camera);
+          raf = requestAnimationFrame(loop);
+        }
+        $("start").onclick = () => {
+          try {
+            start();
+          } catch (e) {
+            console.error(e);
+            $("start").textContent = "CHYBA – ZKUS ZNOVU";
+          }
+        };
+        $("again").onclick = () => {
+          try {
+            start();
+          } catch (e) {
+            console.error(e);
+            $("again").textContent = "CHYBA – ZKUS ZNOVU";
+          }
+        };
+        $("home").onclick = () => {
+          $("over").classList.add("hidden");
+          $("menu").classList.remove("hidden");
+          state = "menu";
+          $(mode + "Mode").click();
+          camera.position.set(0, 1.65, 5);
+          camera.lookAt(0, 1.5, -20);
+          renderer.render(scene, camera);
+        };
+        renderer.render(scene, camera);
+        if ("serviceWorker" in navigator)
+          addEventListener("load", () =>
+            navigator.serviceWorker.register("./sw.js").catch(() => {}),
+          );
+      })();
+    </script>
+  </body>
+</html>
