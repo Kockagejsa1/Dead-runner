@@ -224,6 +224,48 @@
         background: radial-gradient(ellipse, transparent 42%, #010610ba);
         pointer-events: none;
       }
+      #game canvas {
+        filter: blur(1.1px);
+      }
+      #game:after {
+        background:
+          linear-gradient(#0009, transparent 36%, transparent 55%, #010408b0),
+          radial-gradient(ellipse, transparent 48%, #01040888);
+      }
+      @media (orientation: landscape) and (max-height: 550px) {
+        .panel {
+          padding: 6px;
+        }
+        .card {
+          width: min(94%, 560px);
+          padding: 10px 24px;
+        }
+        .logo {
+          font-size: 32px;
+        }
+        .logo br {
+          display: none;
+        }
+        .logo span {
+          margin-left: 10px;
+        }
+        .eyebrow,
+        .sub {
+          display: none;
+        }
+        .desc,
+        .record,
+        .help,
+        .mode,
+        .result {
+          margin: 6px 0;
+          line-height: 1.3;
+        }
+        .primary,
+        .secondary {
+          padding: 10px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -288,7 +330,7 @@
             '<div class="card">3D scénu se nepodařilo načíst. Zkontroluj připojení.</div>';
           return;
         }
-        let motes;
+        const travel = { value: 0 };
         let slowedUntil = 0;
         let renderer,
           scene,
@@ -325,10 +367,10 @@
           renderer.toneMappingExposure = 0.82;
           $("game").appendChild(renderer.domElement);
           scene = new THREE.Scene();
-          scene.background = new THREE.Color(0xc0c5c3);
-          scene.fog = new THREE.FogExp2(0xc0c5c3, 0.025);
+          scene.background = new THREE.Color(0xfffaff);
+          scene.fog = new THREE.FogExp2(0xfffaff, 0.051);
           camera = new THREE.PerspectiveCamera(
-            74,
+            61,
             innerWidth / innerHeight,
             0.1,
             150,
@@ -342,29 +384,136 @@
           let fill = new THREE.PointLight(0x89978c, 0.5, 26);
           fill.position.set(0, 4, 0);
           scene.add(fill);
-          let floor = new THREE.Mesh(
-            new THREE.PlaneGeometry(180, 260),
-            new THREE.MeshStandardMaterial({ color: 0x47494a, roughness: 1 }),
-          );
-          floor.rotation.x = -Math.PI / 2;
-          floor.position.set(0, -0.16, -100);
-          scene.add(floor);
-          // Share eight branching silhouettes across the forest.
-          const bark = new THREE.MeshBasicMaterial({ color: 0x101215 });
+          // Tileable noise shared by the rolling ground and overhead leaves.
+          const noise = new Uint8Array(256 * 256);
+          for (let i = 0; i < noise.length; i++) noise[i] = Math.random() * 256;
+          const grain = new THREE.DataTexture(noise, 256, 256, THREE.RedFormat);
+          grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+          grain.magFilter = THREE.LinearFilter;
+          grain.minFilter = THREE.LinearMipMapLinearFilter;
+          grain.generateMipmaps = true;
+          grain.needsUpdate = true;
+          for (const roof of [false, true]) {
+            const mat = new THREE.ShaderMaterial({
+              side: THREE.DoubleSide,
+              uniforms: {
+                grain: { value: grain },
+                travel,
+                roof: { value: roof },
+              },
+              vertexShader: `
+                varying vec3 pos;
+                void main(){
+                  pos=(modelMatrix*vec4(position,1.)).xyz;
+                  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
+                }`,
+              fragmentShader: `
+                uniform sampler2D grain;
+                uniform float travel;
+                uniform bool roof;
+                varying vec3 pos;
+                void main(){
+                  float d=distance(pos,cameraPosition);
+                  vec2 p=(pos.xz-vec2(0.,travel))/256.;
+                  p*=roof?vec2(2.):vec2(1.0,2.);
+                  float n=texture2D(grain,p).r*.45+texture2D(grain,p*3.).r*.27+
+                    texture2D(grain,p*8.).r*.18+texture2D(grain,p*23.).r*.1;
+                  float f=roof?smoothstep(6.,26.,d+20.*(n-.5)):smoothstep(2.,24.,d);
+                  vec3 dark=roof?vec3(.055,.067,.072):vec3(.26,.285,.29);
+                  vec3 c=dark+(n-.5)*(roof?.42:.72);
+                  c=mix(c,vec3(.84,.80,.91),f*.83);
+                  gl_FragColor=vec4(mix(c,vec3(1.,.992,1.),smoothstep(.62,1.,f)),1.);
+                }`,
+            });
+            const plane = new THREE.Mesh(
+              new THREE.PlaneGeometry(190, 180),
+              mat,
+            );
+            if (roof) {
+              plane.renderOrder = -1;
+              mat.depthWrite = false;
+            }
+            plane.rotation.x = -Math.PI / 2;
+            plane.position.set(0, roof ? 6 : -0.16, -60);
+            scene.add(plane);
+          }
+          function softMap(crown) {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 512;
+            const ctx = canvas.getContext("2d");
+            if (crown) {
+              for (let i = 0; i < 2100; i++) {
+                const a = Math.random() * Math.PI * 2,
+                  r = Math.sqrt(Math.random()) * 215;
+                const x = 256 + r * Math.cos(a),
+                  y = 256 + r * Math.sin(a);
+                const g = ctx.createRadialGradient(
+                  x,
+                  y,
+                  0,
+                  x,
+                  y,
+                  8 + Math.random() * 35,
+                );
+                const l = 4 + Math.random() * 30;
+                g.addColorStop(0, "rgba(" + [l, l + 4, l + 5, 0.12] + ")");
+                g.addColorStop(1, "transparent");
+                ctx.fillStyle = g;
+                ctx.fillRect(x - 44, y - 44, 88, 88);
+              }
+            } else {
+              const g = ctx.createLinearGradient(0, 0, 512, 0);
+              for (const t of [0, 0.3, 0.45, 0.55, 0.7, 1])
+                g.addColorStop(
+                  t,
+                  "rgba(0,0,8," +
+                    Math.max(0, 0.82 - 2.6 * Math.abs(t - 0.5)) +
+                    ")",
+                );
+              ctx.fillStyle = g;
+              ctx.fillRect(0, 0, 512, 512);
+              ctx.globalCompositeOperation = "destination-in";
+              const fade = ctx.createLinearGradient(0, 0, 0, 512);
+              fade.addColorStop(0, "black");
+              fade.addColorStop(1, "transparent");
+              ctx.fillStyle = fade;
+              ctx.fillRect(0, 0, 512, 512);
+            }
+            const map = new THREE.CanvasTexture(canvas);
+            map.colorSpace = THREE.SRGBColorSpace;
+            return map;
+          }
+          const leaves = new THREE.MeshBasicMaterial({
+            map: softMap(true),
+            opacity: 0.59,
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+          });
+          const shade = new THREE.MeshBasicMaterial({
+            map: softMap(false),
+            transparent: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+          });
+          const crownGeo = new THREE.PlaneGeometry(9, 5);
+          const shadowGeo = new THREE.PlaneGeometry(1.5, 8);
+          const bark = new THREE.MeshBasicMaterial({ color: 0x11101c });
           function crookedTree() {
             const vertices = [];
             function limb(x, y, z, angle, r, n, depth) {
               for (let i = 0; i < n; i++) {
                 angle += (Math.random() - 0.5) * (depth ? 0.86 : 0.33);
-                const length = depth === 0 ? 0.85 : depth === 1 ? 0.58 : 0.31;
+                const length = depth === 0 ? 0.78 : depth === 1 ? 0.58 : 0.31;
                 const X = x + Math.sin(angle) * length,
                   Y = y + Math.cos(angle) * length,
                   Z = z + (Math.random() - 0.5) * 0.32;
                 const tip = r * (i === n - 1 ? 0.05 : depth ? 0.76 : 0.87);
                 function edge(k) {
                   const t = (k * Math.PI) / 3;
-                  const dx = Math.cos(t) * Math.cos(angle),
-                    dy = -Math.cos(t) * Math.sin(angle),
+                  const dx = Math.cos(t) * (depth ? Math.cos(angle) : 1),
+                    dy = depth ? -Math.cos(t) * Math.sin(angle) : 0,
                     dz = Math.sin(t);
                   return [
                     [x + r * dx, y + r * dy, z + r * dz],
@@ -392,7 +541,7 @@
                 r = tip;
               }
             }
-            limb(0, -0.3, 0, 0, 0.32, 10, 0);
+            limb(0, -0.3, 0, 0, 0.26, 10, 0);
             const geo = new THREE.BufferGeometry();
             geo.setAttribute(
               "position",
@@ -409,6 +558,20 @@
             g.rotation.y = Math.random() * 1.7 - 0.85;
             g.position.set(x, 0, z);
             g.scale.setScalar(s);
+            const canopy = new THREE.Mesh(crownGeo, leaves);
+            canopy.position.y = 5.8;
+            canopy.rotation.y = -g.rotation.y;
+            g.add(canopy);
+            const shadow = new THREE.Mesh(shadowGeo, shade);
+            shadow.rotation.order = "YXZ";
+            shadow.rotation.y = -g.rotation.y;
+            shadow.rotation.x = -Math.PI / 2;
+            shadow.position.set(
+              -4 * Math.sin(g.rotation.y),
+              -0.15 / s,
+              4 * Math.cos(g.rotation.y),
+            );
+            g.add(shadow);
             scene.add(g);
             objects.push({ group: g, type: "tree", radius: 0.21 * s });
           }
@@ -483,7 +646,7 @@
               let z = -8 - Math.random() * 125,
                 side = Math.random() < 0.5 ? -1 : 1;
               let x = side * (2.8 + Math.random() * 12);
-              makeTree(x, z, 0.75 + Math.random() * 1.5);
+              makeTree(x, z, 0.75 + Math.random() * 0.9);
             }
             for (let i = 0; i < 25; i++) {
               let z = -12 - Math.random() * 120,
@@ -504,30 +667,6 @@
               );
           }
           seedForest();
-          const stars = (motes = new THREE.BufferGeometry()),
-            pts = [];
-          for (let i = 0; i < 650; i++)
-            pts.push(
-              Math.random() * 42 - 21,
-              Math.random() * 9,
-              5 - Math.random() * 65,
-            );
-          stars.setAttribute(
-            "position",
-            new THREE.Float32BufferAttribute(pts, 3),
-          );
-          scene.add(
-            new THREE.Points(
-              stars,
-              new THREE.PointsMaterial({ color: 0xbffff7, size: 0.045 }),
-            ),
-          );
-          const disc = new THREE.Mesh(
-            new THREE.CircleGeometry(5, 48),
-            new THREE.MeshBasicMaterial({ color: 0xfffada, fog: false }),
-          );
-          disc.position.set(-12, 17, -83);
-          scene.add(disc);
         } catch (e) {
           console.error(e);
           $("menu").innerHTML =
@@ -564,7 +703,14 @@
         function onOrientation(e) {
           if (!deviceTilt || e.gamma == null) return;
           deviceTilt = true;
-          setTilt((e.gamma || 0) / 28);
+          const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+          setTilt(
+            (angle === 90
+              ? e.beta
+              : angle === 270 || angle === -90
+                ? -e.beta
+                : e.gamma) / 28,
+          );
         }
         async function enableTilt() {
           try {
@@ -655,7 +801,10 @@
             playerX = targetX = tilt = 0;
             for (const o of objects) {
               o.group.visible = o.type !== "orb" || mode === "points";
-              o.group.position.z = -18 - Math.random() * 115;
+              o.group.position.z =
+                o.type === "tree" && !o.hazard
+                  ? 2 - Math.random() * 125
+                  : -14 - Math.random() * 115;
               if (o.hazard) o.group.position.x = Math.random() * 10 - 5;
             }
             camera.position.set(0, 1.65, 5);
@@ -695,7 +844,7 @@
           camera.position.z = 5 - worldZ;
           camera.position.y = 1.62 + Math.sin(elapsed * 9) * 0.025;
           camera.lookAt(playerX, 1.48, camera.position.z - 20);
-          camera.rotation.z = -(targetX - playerX) * 0.012;
+          camera.rotation.z = -(targetX - playerX) * 0.022;
           let density = Math.min(1, elapsed / 90);
           for (let o of objects) {
             if (!o.group.visible) continue;
@@ -748,8 +897,9 @@
                   ? Math.random() * 10 - 5
                   : side * (3 + Math.random() * 12);
                 o.group.scale.setScalar(
-                  0.75 + Math.random() * (o.hazard ? 0.7 : 1.4),
+                  0.75 + Math.random() * (o.hazard ? 0.7 : 0.9),
                 );
+                o.group.children[1].position.y = -0.15 / o.group.scale.x;
                 o.radius = 0.21 * o.group.scale.x;
               } else if (o.type === "bush")
                 o.group.position.x = (Math.random() - 0.5) * 12;
@@ -759,13 +909,8 @@
                 o.group.position.x = (Math.random() - 0.5) * 10;
             }
           }
-          const dust = motes.attributes.position;
-          for (let i = 0; i < dust.count; i++) {
-            const z = dust.getZ(i) + advance;
-            dust.setZ(i, z > 5 ? z - 65 : z);
-          }
-          dust.needsUpdate = true;
-          scene.fog.density = 0.022 + density * 0.014;
+          travel.value = distance % 256;
+          scene.fog.density = 0.051 + density * 0.008;
           renderer.render(scene, camera);
           raf = requestAnimationFrame(loop);
         }
